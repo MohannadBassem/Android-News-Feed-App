@@ -1,9 +1,7 @@
 package com.example.finalprototypeudacitynewsapp;
 
-import android.os.Build;
+import android.text.TextUtils;
 import android.util.Log;
-
-import androidx.annotation.RequiresApi;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -17,132 +15,131 @@ import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-public class TheQuery
-{
+public class TheQuery {
 
-    public TheQuery()
-    {
+    private static final String LOG_TAG = TheQuery.class.getSimpleName();
+    private static final int READ_TIMEOUT_MS = 10000;
+    private static final int CONNECT_TIMEOUT_MS = 15000;
 
+    private TheQuery() {
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.KITKAT)
-    public static List<TheNewsAppGetMethods> TheDataFetcherNews(String requestUrl)
-    {
-        URL url = TheLinkCreator(requestUrl);
-
-        String TheResponseForJson = null;
+    public static List<TheNewsAppGetMethods> TheDataFetcherNews(String requestUrl) {
+        URL url = createUrl(requestUrl);
+        String jsonResponse = null;
         try {
-            TheResponseForJson = TheRequestOfHttpProtocol(url);
-
+            jsonResponse = makeHttpRequest(url);
         } catch (IOException e) {
-            Log.e("Error in Log", "Error closing the input stream for the program", e);
+            Log.e(LOG_TAG, "Problem making the HTTP request.", e);
         }
-
-        List<TheNewsAppGetMethods> TheNewsFeature = TheJsonFeatures(TheResponseForJson);
-        return TheNewsFeature;
+        return extractFeatureFromJson(jsonResponse);
     }
 
-    private static List<TheNewsAppGetMethods> TheJsonFeatures(String TheResponseForJson)
-    {
-
-        List<TheNewsAppGetMethods> TheNewsFeature = new ArrayList<>();
+    private static List<TheNewsAppGetMethods> extractFeatureFromJson(String newsJson) {
+        List<TheNewsAppGetMethods> articles = new ArrayList<>();
+        if (TextUtils.isEmpty(newsJson)) {
+            return articles;
+        }
 
         try {
-            JSONObject root = new JSONObject(TheResponseForJson);
-            JSONObject jsonObject = root.getJSONObject("response");
-            JSONArray jsonArray = jsonObject.getJSONArray("results");
-            for (int i = 0; i < jsonArray.length(); i++) {
-                JSONObject jsonObject1 = jsonArray.getJSONObject(i);
-                JSONArray tags =jsonObject1.getJSONArray("tags");
-                JSONObject firstAuthor =tags.getJSONObject(0);
-                TheNewsFeature.add(new TheNewsAppGetMethods(jsonObject1.getString("webTitle"), jsonObject1.getString("sectionName"), jsonObject1.getString("webPublicationDate"), jsonObject1.getString("webUrl"),firstAuthor.getString("webTitle"),tags.length()));
+            JSONObject root = new JSONObject(newsJson);
+            JSONObject response = root.getJSONObject("response");
+            JSONArray results = response.getJSONArray("results");
+
+            for (int i = 0; i < results.length(); i++) {
+                JSONObject article = results.getJSONObject(i);
+                String title = article.optString("webTitle", "Untitled");
+                String section = article.optString("sectionName", "General");
+                String publishedDate = article.optString("webPublicationDate", "");
+                String url = article.optString("webUrl", "");
+
+                String author = "Unknown Author";
+                int authorCount = 0;
+                JSONArray tags = article.optJSONArray("tags");
+                if (tags != null && tags.length() > 0) {
+                    authorCount = tags.length();
+                    JSONObject firstAuthor = tags.optJSONObject(0);
+                    if (firstAuthor != null) {
+                        author = firstAuthor.optString("webTitle", author);
+                    }
+                }
+
+                articles.add(new TheNewsAppGetMethods(
+                        title, section, publishedDate, url, author, authorCount
+                ));
             }
+        } catch (JSONException e) {
+            Log.e(LOG_TAG, "Problem parsing the Guardian news JSON results.", e);
         }
-        catch (JSONException e)
-        {
-            Log.e("TheQuery", "Problem parsing JSON File", e);
-        }
-        return TheNewsFeature;
+        return articles;
     }
 
-    private static URL TheLinkCreator(String stringUrl)
-    {
-        URL url = null;
+    private static URL createUrl(String stringUrl) {
+        if (TextUtils.isEmpty(stringUrl)) {
+            return null;
+        }
         try {
-            url = new URL(stringUrl);
+            return new URL(stringUrl);
         } catch (MalformedURLException e) {
-            Log.e("3", "Error with Link", e);
+            Log.e(LOG_TAG, "Error building URL.", e);
+            return null;
         }
-        return url;
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.KITKAT)
-    private static String TheRequestOfHttpProtocol(URL url) throws IOException
-    {
-        String TheResponseForJson = "";
-
-        if (url == null)
-        {
-            return TheResponseForJson;
+    private static String makeHttpRequest(URL url) throws IOException {
+        String jsonResponse = "";
+        if (url == null) {
+            return jsonResponse;
         }
 
-        HttpURLConnection httpURLConnection = null;
+        HttpURLConnection urlConnection = null;
         InputStream inputStream = null;
-        try
-        {
-            httpURLConnection = (HttpURLConnection) url.openConnection();
-            httpURLConnection.setReadTimeout(10000);
-            httpURLConnection.setConnectTimeout(15000);
-            httpURLConnection.setRequestMethod("GET");
-            httpURLConnection.connect();
+        try {
+            urlConnection = (HttpURLConnection) url.openConnection();
+            urlConnection.setReadTimeout(READ_TIMEOUT_MS);
+            urlConnection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            urlConnection.setRequestMethod("GET");
+            urlConnection.connect();
 
-            if (httpURLConnection.getResponseCode() == 200)
-            {
-                inputStream = httpURLConnection.getInputStream();
-                TheResponseForJson = readFromStream(inputStream);
-            } else
-                {
-                Log.e("Error1", "Error response code: " + httpURLConnection.getResponseCode());
+            if (urlConnection.getResponseCode() == HttpURLConnection.HTTP_OK) {
+                inputStream = urlConnection.getInputStream();
+                jsonResponse = readFromStream(inputStream);
+            } else {
+                Log.e(LOG_TAG, "Error response code: " + urlConnection.getResponseCode());
             }
-        } catch (IOException e)
-        {
-            Log.e("Error2", "Problem retrieving the earthquake JSON results.", e);
-        }
-        finally
-        {
-            if (httpURLConnection != null)
-            {
-                httpURLConnection.disconnect();
+        } catch (IOException e) {
+            Log.e(LOG_TAG, "Problem retrieving the Guardian news JSON results.", e);
+        } finally {
+            if (urlConnection != null) {
+                urlConnection.disconnect();
             }
-            if (inputStream != null)
-            {
+            if (inputStream != null) {
                 inputStream.close();
             }
         }
-        return TheResponseForJson;
+        return jsonResponse;
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.KITKAT)
-
-    private static String readFromStream(InputStream inputStream) throws IOException
-    {
-        StringBuilder stringBuilder = new StringBuilder();
-        if (inputStream != null)
-        {
-            InputStreamReader inputStreamReader = new InputStreamReader(inputStream, StandardCharsets.UTF_8);
-            BufferedReader bufferedReader = new BufferedReader(inputStreamReader);
-            String TheReader = bufferedReader.readLine();
-            while (TheReader != null)
-            {
-                stringBuilder.append(TheReader);
-                TheReader = bufferedReader.readLine();
-            }
+    private static String readFromStream(InputStream inputStream) throws IOException {
+        StringBuilder output = new StringBuilder();
+        if (inputStream == null) {
+            return output.toString();
         }
-        return stringBuilder.toString();
+        BufferedReader reader = new BufferedReader(
+                new InputStreamReader(inputStream, Charset.forName("UTF-8"))
+        );
+        try {
+            String line = reader.readLine();
+            while (line != null) {
+                output.append(line);
+                line = reader.readLine();
+            }
+        } finally {
+            reader.close();
+        }
+        return output.toString();
     }
 }
-
